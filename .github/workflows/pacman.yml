@@ -1,0 +1,88 @@
+name: Generate Pac-Man contribution graph
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/pacman.yml'
+      - 'README.md'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pacman-contribution-graph
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate Pac-Man contribution graph SVGs
+        uses: abozanona/pacman-contribution-graph@v5.0.0
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          games: pacman
+          player_style: opportunistic
+
+      - name: Verify generated SVGs and inline external sprite images
+        run: |
+          python3 - <<'EOF'
+          import base64
+          import pathlib
+          import re
+          import urllib.request
+
+          expected = [
+              pathlib.Path("dist/pacman-contribution-graph.svg"),
+              pathlib.Path("dist/pacman-contribution-graph-dark.svg"),
+          ]
+
+          for path in expected:
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"Expected generated SVG missing or empty: {path}")
+
+              svg = path.read_text(encoding="utf-8")
+
+              def inline_image(match: re.Match[str]) -> str:
+                  attr, url = match.group(1), match.group(2)
+                  if url.startswith("data:"):
+                      return match.group(0)
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": "github-actions"})
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          data = resp.read()
+                      low = url.lower()
+                      if low.endswith(".gif"):
+                          mime = "image/gif"
+                      elif low.endswith((".jpg", ".jpeg")):
+                          mime = "image/jpeg"
+                      elif low.endswith(".svg"):
+                          mime = "image/svg+xml"
+                      else:
+                          mime = "image/png"
+                      encoded = base64.b64encode(data).decode("ascii")
+                      return f'{attr}="data:{mime};base64,{encoded}"'
+                  except Exception as exc:
+                      print(f"WARN: could not inline {url}: {exc}")
+                      return match.group(0)
+
+              svg = re.sub(r'(xlink:href|href)="(https?://[^"]+)"', inline_image, svg)
+              path.write_text(svg, encoding="utf-8")
+              print(f"Verified {path} ({len(svg)} bytes)")
+          EOF
+
+      - name: Push SVGs to output branch
+        uses: crazy-max/ghaction-github-pages@v5
+        with:
+          target_branch: output
+          build_dir: dist
+          keep_history: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
