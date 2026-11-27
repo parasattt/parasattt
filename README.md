@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./profile.svg" alt="Parassat Dauletbai — iOS Developer, terminal profile" width="100%" />
+  <img src="./profile.svg" alt="Parassat Dauletbai — iOS Developer, terminal profile" width="880" />
 </div>
 
 <p align="center">
